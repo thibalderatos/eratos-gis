@@ -74,6 +74,13 @@ def test_compile_from_source_run_store_object_persists_parcel_object(tmp_path):
     assert payload["stored_object"]["lineage"]["pipeline"] == "source_run->context->reasoning->dsl->report->object"
     assert len(payload["stored_object"]["lineage"]["graph"]["nodes"]) == 6
     assert len(payload["stored_object"]["lineage"]["graph"]["edges"]) == 6
+    assert "prov_json" in payload["stored_object"]["lineage"]
+    assert "entity" in payload["stored_object"]["lineage"]["prov_json"]
+    assert "prov_text" in payload["stored_object"]["lineage"]
+    assert "entity(" in payload["stored_object"]["lineage"]["prov_text"]
+    assert "prov_json" in payload
+    assert "entity" in payload["prov_json"]
+    assert "prov_document" in payload
     assert payload["provenance_trace"]["forward_node_ids"][0] == "ge-run"
     assert payload["provenance_trace"]["forward_node_ids"][-1] == "P_TARGET"
 

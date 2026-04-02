@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Literal, Optional, Union
 from uuid import uuid4
 
+import requests
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,8 +14,11 @@ from eratos.brick0 import (
     Brick0Orchestrator,
     IngestionRunStore,
     LiveSourceIngestionRunner,
+    SourceConnector,
+    SwissGeoDataFetcher,
     SourceIngestionPlanner,
     SourceIngestionRunner,
+    SourceMetadataHarvester,
     SourceRecommendationEngine,
     SwissSourceCatalog,
 )
@@ -48,6 +52,8 @@ from eratos.brick13 import CanonicalDataset, DatasetMaterializationEngine
 from eratos.brick14 import DependencyRef, IncrementalRecomputeEngine
 from eratos.brick15 import FieldBenchmarkEngine, GroundTruthCase, SystemPrediction
 from eratos.brick16 import OntologyQueryPlanner, UserIntent
+from eratos.brick17 import CapabilityRegistry, QueryCapabilityPlanner, TerritorialQueryIntent
+from eratos.brick18 import TerritorialProvMapper
 from eratos.config import (
     get_default_telemetry_log_path,
     get_default_dataset_store_dir,
@@ -242,6 +248,19 @@ class SourceRunLiveRequest(SourceIngestPlanRequest):
     pass
 
 
+class SourceMetadataProbeRequest(BaseModel):
+    name: str
+    endpoint: str
+    connector_kind: Literal["arcgis", "wfs", "wms", "wmts", "rest"]
+    sheet_name: str = "manual"
+    source_type: str = ""
+    level: str = ""
+    compiler_role: str = "support"
+    tags: list[str] = Field(default_factory=list)
+    notes: str = ""
+    priority: int = 0
+
+
 class SourceStoreSaveRequest(SourceRunPlanRequest):
     store_dir: str = DEFAULT_INGESTION_STORE_DIR
     run_id: Optional[str] = None
@@ -332,6 +351,61 @@ class GEBootstrapRequest(BaseModel):
     deposit_date: Optional[date] = None
     include_predictions: bool = True
     fact_overrides: dict[str, Any] = Field(default_factory=dict)
+
+
+class EgridTerritoryQueryRequest(BaseModel):
+    egrid: str
+    workbook_path: str = DEFAULT_SOURCES_WORKBOOK
+    parcel_id: Optional[str] = None
+    parcel_label: str = ""
+    include_predictions: bool = False
+    fact_overrides: dict[str, Any] = Field(default_factory=dict)
+    object_store_dir: Optional[str] = None
+    object_id: Optional[str] = None
+    store_object: bool = False
+    max_jobs_per_use_case: int = 3
+    max_jobs_total: int = 10
+
+
+class TerritoryQueryPlanRequest(BaseModel):
+    workbook_path: str = DEFAULT_SOURCES_WORKBOOK
+    territory: str = "GE"
+    intent: Literal[
+        "parcel_lookup",
+        "parcel_geometry",
+        "zoning_lookup",
+        "restriction_lookup",
+        "legal_lookup",
+        "risk_lookup",
+    ]
+    max_jobs_per_use_case: int = 3
+    max_jobs_total: int = 10
+
+
+class ParcelFullQueryRequest(BaseModel):
+    egrid: str
+    workbook_path: str = DEFAULT_SOURCES_WORKBOOK
+    intents: list[
+        Literal[
+            "parcel_geometry",
+            "zoning_lookup",
+            "restriction_lookup",
+            "legal_lookup",
+            "risk_lookup",
+        ]
+    ] = Field(
+        default_factory=lambda: [
+            "parcel_geometry",
+            "zoning_lookup",
+            "restriction_lookup",
+            "legal_lookup",
+            "risk_lookup",
+        ]
+    )
+    max_jobs_per_use_case: int = 3
+    max_jobs_total: int = 10
+    per_intent_limit: int = 5
+    timeout: float = 20.0
 
 
 class DatasetLoadRequest(BaseModel):
@@ -436,6 +510,8 @@ reporting_engine = EratosReportingEngine()
 change_alert_engine = ChangeAlertEngine()
 context_loader = TerritorialContextLoader()
 telemetry_store = TelemetryStore(DEFAULT_TELEMETRY_LOG_PATH)
+geo_fetcher = SwissGeoDataFetcher()
+prov_mapper = TerritorialProvMapper()
 
 
 def _log_event(category: str, action: str, payload: dict[str, Any]) -> None:
@@ -581,6 +657,207 @@ def _build_dataset_records_from_run_payload(run_id: str, payload: dict[str, Any]
                 }
             )
     return records
+
+
+def _polygon_area_m2(geom: Optional[dict[str, Any]]) -> float:
+    if not geom:
+        return 0.0
+    rings = geom.get("rings") or []
+    if not rings or len(rings[0]) < 3:
+        return 0.0
+    ring = rings[0]
+    area = 0.0
+    for idx in range(len(ring) - 1):
+        x1, y1 = ring[idx]
+        x2, y2 = ring[idx + 1]
+        area += (x1 * y2) - (x2 * y1)
+    return abs(area) / 2.0
+
+
+def _build_capability_plan(
+    *,
+    workbook_path: str,
+    territory: str,
+    intent: str,
+    max_jobs_per_use_case: int,
+    max_jobs_total: int,
+) -> dict[str, Any]:
+    catalog = _load_source_catalog(workbook_path)
+    planner = SourceIngestionPlanner(catalog)
+    harvester = SourceMetadataHarvester()
+    use_cases = ["parcel", "zoning", "legal_text", "jurisprudence", "risk"]
+    plan = planner.plan_multi_use_case(
+        territory=territory,
+        use_cases=use_cases,
+        include_legal=True,
+        include_maps=True,
+        max_jobs_per_use_case=max_jobs_per_use_case,
+        max_jobs_total=max_jobs_total,
+    )
+    harvested = [
+        harvester.harvest(job.connector).to_dict()
+        for job in sorted(plan.executable_now, key=lambda item: item.job_id)
+    ]
+    registry = CapabilityRegistry.from_service_metadata(harvested)
+    capability_plan = QueryCapabilityPlanner(registry).plan(TerritorialQueryIntent(intent))
+    return {
+        "use_cases": use_cases,
+        "ingestion_plan": plan.to_dict(),
+        "harvested": harvested,
+        "capability_registry": registry.to_dict(),
+        "capability_plan": capability_plan.to_dict(),
+        "manual_review": [job.to_dict() for job in plan.manual_review],
+    }
+
+
+def _bbox_from_geom(geom: Optional[dict[str, Any]]) -> Optional[tuple[float, float, float, float]]:
+    if not geom:
+        return None
+    rings = geom.get("rings") or []
+    if not rings or not rings[0]:
+        return None
+    xs = [float(point[0]) for point in rings[0]]
+    ys = [float(point[1]) for point in rings[0]]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _clip_text(value: str, limit: int = 600) -> str:
+    return value[:limit]
+
+
+def _build_parcel_service_request(
+    *,
+    service: dict[str, Any],
+    step: dict[str, Any],
+    bbox: Optional[tuple[float, float, float, float]],
+    intent: str,
+) -> tuple[Optional[str], str]:
+    connector_kind = service.get("connector_kind", "")
+    endpoint = str(service.get("endpoint", ""))
+    if connector_kind == "arcgis":
+        recommended_layers = step.get("recommended_layers") or []
+        layer = recommended_layers[0] if recommended_layers else None
+        target = endpoint.rstrip("/")
+        if layer not in (None, "") and not target.endswith(f"/{layer}"):
+            target = f"{target}/{layer}"
+        params = {
+            "f": "json",
+            "where": "1=1",
+            "outFields": "*",
+            "returnGeometry": "true",
+            "resultRecordCount": 25,
+        }
+        if bbox:
+            minx, miny, maxx, maxy = bbox
+            params.update(
+                {
+                    "geometry": f"{minx},{miny},{maxx},{maxy}",
+                    "geometryType": "esriGeometryEnvelope",
+                    "inSR": 2056,
+                    "spatialRel": "esriSpatialRelIntersects",
+                }
+            )
+        query = "&".join(f"{key}={value}" for key, value in params.items())
+        return f"{target}/query?{query}", ""
+
+    if connector_kind == "wfs":
+        recommended_layers = step.get("recommended_layers") or []
+        layer = recommended_layers[0] if recommended_layers else None
+        if not layer or not bbox:
+            return None, "missing layer or bbox for WFS parcel query"
+        minx, miny, maxx, maxy = bbox
+        query = (
+            f"SERVICE=WFS&REQUEST=GetFeature&TYPENAMES={layer}"
+            f"&BBOX={minx},{miny},{maxx},{maxy},EPSG:2056&COUNT=25&OUTPUTFORMAT=application/json"
+        )
+        separator = "&" if "?" in endpoint else "?"
+        return f"{endpoint}{separator}{query}", ""
+
+    if connector_kind in {"wms", "wmts"}:
+        return None, f"{connector_kind} is capability-visible but not yet parcel-queryable"
+
+    if connector_kind == "rest":
+        separator = "&" if "?" in endpoint else "?"
+        return f"{endpoint}{separator}intent={intent}", ""
+
+    return None, "unsupported connector kind"
+
+
+def _execute_capability_steps_for_parcel(
+    *,
+    capability_registry: dict[str, Any],
+    capability_plan: dict[str, Any],
+    bbox: Optional[tuple[float, float, float, float]],
+    intent: str,
+    timeout: float,
+    per_intent_limit: int,
+) -> dict[str, Any]:
+    services = {
+        str(service.get("service_id", "")): service
+        for service in capability_registry.get("services", [])
+    }
+    session = requests.Session()
+    executed: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+
+    for step in capability_plan.get("steps", [])[:per_intent_limit]:
+        service = services.get(step.get("service_id", ""))
+        if not service:
+            failed.append({"service_id": step.get("service_id", ""), "message": "service metadata not found"})
+            continue
+        request_url, issue = _build_parcel_service_request(
+            service=service,
+            step=step,
+            bbox=bbox,
+            intent=intent,
+        )
+        if not request_url:
+            skipped.append(
+                {
+                    "service_id": step.get("service_id", ""),
+                    "connector_kind": service.get("connector_kind", ""),
+                    "message": issue,
+                }
+            )
+            continue
+        try:
+            response = session.get(request_url, timeout=timeout)
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "")
+            try:
+                preview = response.json()
+            except ValueError:
+                preview = response.text
+            executed.append(
+                {
+                    "service_id": step.get("service_id", ""),
+                    "connector_kind": service.get("connector_kind", ""),
+                    "request_url": request_url,
+                    "http_status": response.status_code,
+                    "content_type": content_type,
+                    "response_preview": _clip_text(str(preview)),
+                }
+            )
+        except Exception as exc:
+            failed.append(
+                {
+                    "service_id": step.get("service_id", ""),
+                    "connector_kind": service.get("connector_kind", ""),
+                    "request_url": request_url,
+                    "message": str(exc),
+                }
+            )
+
+    return {
+        "intent": intent,
+        "executed_count": len(executed),
+        "failed_count": len(failed),
+        "skipped_count": len(skipped),
+        "executed": executed,
+        "failed": failed,
+        "skipped": skipped,
+    }
 
 
 @app.get("/health")
@@ -923,6 +1200,74 @@ def source_profile_ge(
     }
 
 
+@app.post("/sources/metadata/harvest")
+def harvest_source_metadata(payload: SourceMetadataProbeRequest) -> dict[str, Any]:
+    harvester = SourceMetadataHarvester()
+    connector = SourceConnector(
+        name=payload.name,
+        sheet_name=payload.sheet_name,
+        endpoint=payload.endpoint,
+        source_type=payload.source_type,
+        level=payload.level,
+        compiler_role=payload.compiler_role,
+        connector_kind=payload.connector_kind,
+        tags=payload.tags,
+        notes=payload.notes,
+        priority=payload.priority,
+    )
+    return harvester.harvest(connector).to_dict()
+
+
+@app.get("/sources/profile/ge/metadata")
+def source_profile_ge_metadata(
+    workbook_path: str = DEFAULT_SOURCES_WORKBOOK,
+    max_jobs_per_use_case: int = 3,
+    max_jobs_total: int = 10,
+) -> dict[str, Any]:
+    catalog = _load_source_catalog(workbook_path)
+    planner = SourceIngestionPlanner(catalog)
+    harvester = SourceMetadataHarvester()
+    use_cases = ["parcel", "zoning", "legal_text", "jurisprudence", "risk"]
+    plan = planner.plan_multi_use_case(
+        territory="GE",
+        use_cases=use_cases,
+        include_legal=True,
+        include_maps=True,
+        max_jobs_per_use_case=max_jobs_per_use_case,
+        max_jobs_total=max_jobs_total,
+    )
+    harvested = [
+        harvester.harvest(job.connector).to_dict()
+        for job in sorted(plan.executable_now, key=lambda item: item.job_id)
+    ]
+    return {
+        "workbook_path": workbook_path,
+        "territory": "GE",
+        "use_cases": use_cases,
+        "total_jobs": len(plan.executable_now) + len(plan.manual_review),
+        "harvested_count": len(harvested),
+        "harvested": harvested,
+        "manual_review": [job.to_dict() for job in plan.manual_review],
+    }
+
+
+@app.post("/territory/query/plan")
+def territory_query_plan(payload: TerritoryQueryPlanRequest) -> dict[str, Any]:
+    built = _build_capability_plan(
+        workbook_path=payload.workbook_path,
+        territory=payload.territory,
+        intent=payload.intent,
+        max_jobs_per_use_case=payload.max_jobs_per_use_case,
+        max_jobs_total=payload.max_jobs_total,
+    )
+    return {
+        "workbook_path": payload.workbook_path,
+        "territory": payload.territory,
+        "intent": payload.intent,
+        **built,
+    }
+
+
 @app.post("/sources/recommend")
 def recommend_sources(payload: SourceRecommendRequest) -> dict[str, Any]:
     catalog = _load_source_catalog(payload.workbook_path)
@@ -1155,6 +1500,184 @@ def bootstrap_ge_full(payload: GEBootstrapRequest) -> dict[str, Any]:
             "geometry_envelope": compiled["geometry_envelope"],
             "provenance_trace": compiled["provenance_trace"],
         },
+    }
+
+
+@app.post("/territory/query/parcel")
+def territory_query_parcel(payload: EgridTerritoryQueryRequest) -> dict[str, Any]:
+    geometry = geo_fetcher.fetch_parcel_geometry(payload.egrid)
+    raw_search = geometry.raw.get("search", {})
+    attrs = raw_search.get("attrs", {})
+    identify_results = geometry.raw.get("identify", {}).get("results", [])
+    identify_attrs = identify_results[0].get("attributes", {}) if identify_results else {}
+
+    inferred_facts = {
+        "canton": identify_attrs.get("ak", "GE"),
+        "area_m2": _polygon_area_m2(geometry.geom),
+        "egrid": payload.egrid,
+        "zone": payload.fact_overrides.get("zone", "Zone5"),
+    }
+    facts = {**inferred_facts, **payload.fact_overrides}
+    parcel_id = payload.parcel_id or payload.egrid
+    capability_bundle = _build_capability_plan(
+        workbook_path=payload.workbook_path,
+        territory=str(facts.get("canton", "GE")),
+        intent="parcel_geometry",
+        max_jobs_per_use_case=payload.max_jobs_per_use_case,
+        max_jobs_total=payload.max_jobs_total,
+    )
+
+    compiled = compile_parcel(
+        CompileRequest(
+            parcel_id=parcel_id,
+            facts=facts,
+            include_predictions=payload.include_predictions,
+        )
+    )
+
+    result: dict[str, Any] = {
+        "egrid": payload.egrid,
+        "parcel_id": parcel_id,
+        "parcel_label": payload.parcel_label or attrs.get("label", payload.egrid),
+        "source": {
+            "search_label": attrs.get("label", ""),
+            "search_detail": attrs.get("detail", ""),
+            "canton": identify_attrs.get("ak", ""),
+            "number": identify_attrs.get("number", ""),
+            "geoportal_url": identify_attrs.get("geoportal_url", ""),
+        },
+        "capability_plan": capability_bundle["capability_plan"],
+        "capability_registry": capability_bundle["capability_registry"],
+        "geometry": geometry.model_dump(),
+        "facts": facts,
+        "compiled": compiled,
+    }
+
+    if payload.store_object:
+        store_dir = payload.object_store_dir or DEFAULT_TERRITORIAL_OBJECT_STORE_DIR
+        object_id = payload.object_id or parcel_id
+        object_store = _load_object_store(store_dir)
+        report = compiled.get("report")
+        if report is None:
+            report = reporting_engine.generate(
+                EratosPayload(
+                    parcel_id=parcel_id,
+                    parcel_label=payload.parcel_label or attrs.get("label", payload.egrid),
+                    reasoning=(
+                        compiled["reasoning_report"].get("queries", {}).get("IUS")
+                        or next(iter(compiled["reasoning_report"].get("queries", {}).values()), None)
+                    ),
+                    dsl_solution=None,
+                    predicted_constraints=compiled.get("predicted_constraints"),
+                    portfolio=None,
+                )
+            ).to_dict()
+        stored_object = create_parcel_object(
+            object_id=object_id,
+            territory=f"CH_{facts.get('canton', 'GE')}",
+            parcel_id=parcel_id,
+            canton_id=str(facts.get("canton", "")),
+            egrid=payload.egrid,
+            context_facts=facts,
+            regulatory=RegulatoryState(
+                zone_code=str(facts.get("zone", "")),
+                labels={"parcel_label": payload.parcel_label or attrs.get("label", payload.egrid)},
+                active_rules=[],
+                constraints={
+                    "IUS": compiled["reasoning_report"].get("queries", {}).get("IUS", {}).get("final_decision", {}).get("value"),
+                    "H_max_m": compiled["reasoning_report"].get("queries", {}).get("H_max_m", {}).get("final_decision", {}).get("value"),
+                    "setback_m": compiled["reasoning_report"].get("queries", {}).get("setback_m", {}).get("final_decision", {}).get("value"),
+                },
+            ),
+            prediction=PredictionState(
+                model_id="brick4_graph_ml",
+                scores={},
+                graph_ref=f"parcel://{parcel_id}",
+            ),
+            simulation=SimulationState(
+                scenario_id="territory_query_parcel",
+                outcomes={},
+                score=0.0,
+            ),
+            geometry_refs={"parcel_geometry": geometry.geom, "bbox": identify_results[0].get("bbox", []) if identify_results else []},
+            source_refs={"egrid": payload.egrid, "geoportal_url": identify_attrs.get("geoportal_url", "")},
+            lineage={"territory_query": {"egrid": payload.egrid}},
+        )
+        stored = object_store.save(stored_object)
+        result["stored_object"] = {
+            "object_id": stored_object.object_id,
+            "stored_path": str(stored),
+        }
+
+    _log_event(
+        category="territory_query",
+        action="parcel_by_egrid",
+        payload={
+            "egrid": payload.egrid,
+            "parcel_id": parcel_id,
+            "store_object": payload.store_object,
+        },
+    )
+    return result
+
+
+@app.post("/territory/query/parcel/full")
+def territory_query_parcel_full(payload: ParcelFullQueryRequest) -> dict[str, Any]:
+    geometry = geo_fetcher.fetch_parcel_geometry(payload.egrid)
+    bbox = _bbox_from_geom(geometry.geom)
+    raw_search = geometry.raw.get("search", {})
+    attrs = raw_search.get("attrs", {})
+    identify_results = geometry.raw.get("identify", {}).get("results", [])
+    identify_attrs = identify_results[0].get("attributes", {}) if identify_results else {}
+    territory = identify_attrs.get("ak", "GE")
+
+    capability_runs: list[dict[str, Any]] = []
+    for intent in payload.intents:
+        built = _build_capability_plan(
+            workbook_path=payload.workbook_path,
+            territory=territory,
+            intent=intent,
+            max_jobs_per_use_case=payload.max_jobs_per_use_case,
+            max_jobs_total=payload.max_jobs_total,
+        )
+        execution = _execute_capability_steps_for_parcel(
+            capability_registry=built["capability_registry"],
+            capability_plan=built["capability_plan"],
+            bbox=bbox,
+            intent=intent,
+            timeout=payload.timeout,
+            per_intent_limit=payload.per_intent_limit,
+        )
+        capability_runs.append(
+            {
+                "intent": intent,
+                "capability_plan": built["capability_plan"],
+                "capability_registry": built["capability_registry"],
+                "execution": execution,
+            }
+        )
+
+    _log_event(
+        category="territory_query",
+        action="parcel_full_by_egrid",
+        payload={
+            "egrid": payload.egrid,
+            "territory": territory,
+            "intents": list(payload.intents),
+        },
+    )
+    return {
+        "egrid": payload.egrid,
+        "territory": territory,
+        "source": {
+            "search_label": attrs.get("label", ""),
+            "search_detail": attrs.get("detail", ""),
+            "number": identify_attrs.get("number", ""),
+            "geoportal_url": identify_attrs.get("geoportal_url", ""),
+        },
+        "geometry": geometry.model_dump(),
+        "bbox_2056": list(bbox) if bbox else None,
+        "intent_runs": capability_runs,
     }
 
 
@@ -1400,6 +1923,19 @@ def compile_from_source_run_and_store_object(payload: CompileFromStoredRunAndSto
     lineage_engine.add_edge(LineageEdge(f"report:{payload.parcel_id}", object_id, "materialized_as"))
     provenance_graph = lineage_engine.graph.to_dict()
     provenance_trace = lineage_engine.trace_upstream(object_id).to_dict()
+    prov_document = prov_mapper.map_chain(
+        [
+            (payload.run_id, "source_run", f"Source run {payload.run_id}"),
+            (f"dataset:{payload.run_id}", "canonical_dataset", f"Dataset from {payload.run_id}"),
+            (f"context:{payload.parcel_id}", "territorial_context", f"Context {payload.parcel_id}"),
+            (f"reasoning:{payload.parcel_id}", "reasoning_result", f"Reasoning {payload.parcel_id}"),
+            (f"simulation:{payload.parcel_id}", "simulation_result", f"Simulation {payload.parcel_id}"),
+            (f"report:{payload.parcel_id}", "report", f"Report {payload.parcel_id}"),
+            (object_id, "territorial_object", f"Territorial object {object_id}"),
+        ]
+    )
+    prov_json = prov_document.prov_json()
+    prov_text = prov_document.to_text()
     obj = create_parcel_object(
         object_id=object_id,
         territory=territory,
@@ -1431,6 +1967,8 @@ def compile_from_source_run_and_store_object(payload: CompileFromStoredRunAndSto
             "pipeline": "source_run->context->reasoning->dsl->report->object",
             "graph": provenance_graph,
             "trace": provenance_trace,
+            "prov_json": prov_json,
+            "prov_text": prov_text,
         },
     )
     object_store = _load_object_store(payload.object_store_dir)
@@ -1441,6 +1979,9 @@ def compile_from_source_run_and_store_object(payload: CompileFromStoredRunAndSto
         "stored_path": str(stored_path),
         "provenance_graph": provenance_graph,
         "provenance_trace": provenance_trace,
+        "prov_document": prov_document.to_dict(),
+        "prov_json": prov_json,
+        "prov_text": prov_text,
         "geometry_envelope": build_envelope.to_dict(),
     }
 

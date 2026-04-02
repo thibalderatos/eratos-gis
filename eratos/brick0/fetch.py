@@ -34,6 +34,7 @@ class SwissGeoDataFetcher:
     """Thin clients around official Swiss geodata endpoints."""
 
     GEO_ADMIN_IDENTIFY_URL = "https://api3.geo.admin.ch/rest/services/api/MapServer/identify"
+    GEO_ADMIN_SEARCH_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer"
     OEREB_URL = "https://oereb.geo.admin.ch/api/v1/extract/reduced/json/geometry"
     REG_BL_SEARCH_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer"
 
@@ -46,12 +47,37 @@ class SwissGeoDataFetcher:
         response.raise_for_status()
         return response.json()
 
-    def fetch_parcel_geometry(self, egrid: str) -> ParcelGeometryResponse:
+    def _search_parcel(self, egrid: str, sr: int = 2056) -> dict[str, Any]:
         payload = self._get(
+            self.GEO_ADMIN_SEARCH_URL,
+            {
+                "type": "locations",
+                "searchText": egrid,
+                "origins": "parcel",
+                "lang": "fr",
+                "sr": sr,
+            },
+        )
+        results = payload.get("results", [])
+        if not results:
+            raise ValueError(f"Parcelle {egrid} introuvable via SearchServer")
+        return results[0]
+
+    def fetch_parcel_geometry(self, egrid: str) -> ParcelGeometryResponse:
+        parcel_match = self._search_parcel(egrid, sr=2056)
+        attrs = parcel_match.get("attrs", {})
+        x = attrs.get("x")
+        y = attrs.get("y")
+        if x is None or y is None:
+            raise ValueError(f"Coordonnees introuvables pour {egrid}")
+        # geo.admin parcel search may return the LV95 pair in northing/easting order.
+        if x < y:
+            x, y = y, x
+        identify_payload = self._get(
             self.GEO_ADMIN_IDENTIFY_URL,
             {
                 "geometryType": "esriGeometryPoint",
-                "geometry": egrid,
+                "geometry": f"{x},{y}",
                 "layers": "all:ch.kantone.cadastralwebmap-farbe",
                 "returnGeometry": "true",
                 "sr": 2056,
@@ -59,9 +85,13 @@ class SwissGeoDataFetcher:
                 "lang": "fr",
             },
         )
-        results = payload.get("results", [])
+        results = identify_payload.get("results", [])
         geom = results[0].get("geometry") if results else None
-        return ParcelGeometryResponse(egrid=egrid, geom=geom, raw=payload)
+        return ParcelGeometryResponse(
+            egrid=egrid,
+            geom=geom,
+            raw={"search": parcel_match, "identify": identify_payload},
+        )
 
     def fetch_oereb_restrictions(self, egrid: str, canton: str = "GE") -> OerebRestrictionsResponse:
         payload = self._get(

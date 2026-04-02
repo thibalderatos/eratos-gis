@@ -44,3 +44,9 @@ pip-wheel-metadata/
 # Optional local benchmark / temp outputs
 tmp/
 temp/
+
+# Local AI / Claude / Cursor
+.claude/
+**/.claude/
+.cursor/
+*.local.json

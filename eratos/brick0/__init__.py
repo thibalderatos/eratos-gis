@@ -3,6 +3,7 @@
 from .catalog import SourceConnector, SwissSourceCatalog
 from .fetch import SwissGeoDataFetcher
 from .ingest import IngestionBatchPlan, SourceIngestionJob, SourceIngestionPlanner
+from .metadata import SourceLayerMetadata, SourceMetadataHarvester, SourceServiceMetadata
 from .network_runner import (
     LiveExecutedJob,
     LiveIngestionRunResult,
@@ -28,6 +29,9 @@ __all__ = [
     "SourceIngestionJob",
     "IngestionBatchPlan",
     "SourceIngestionPlanner",
+    "SourceLayerMetadata",
+    "SourceServiceMetadata",
+    "SourceMetadataHarvester",
     "LiveExecutedJob",
     "LiveIngestionRunResult",
     "LiveSourceIngestionRunner",
