@@ -1,0 +1,55 @@
+---
+description: Conventions Python spécifiques à Eratos
+globs: ["**/*.py"]
+alwaysApply: true
+---
+
+# Conventions Python — Eratos
+
+## En-tête obligatoire
+Chaque fichier Python commence par :
+```python
+from __future__ import annotations
+```
+
+## Pattern défeasible (brick3)
+Toujours utiliser cette structure pour les règles :
+```python
+Rule(
+    id="UNIQUE_ID",              # identifiant unique, ex : "GE-ZONE5-HEIGHT"
+    label="Description humaine",
+    source="LCI GE Art.XX",      # référence légale exacte
+    rule_type=RuleType.STRICT,   # STRICT | DEFEASIBLE | DEFEATER | PRESUMPTION
+    priority=10,                  # plus haut = priorité absolue
+    condition=lambda f: f.get("canton") == "GE",
+    conclusion=lambda f: Conclusion("metric_name", valeur, "unit"),
+    defeats=["ID_RULE_VAINCUE"], # optionnel
+    notes="Contexte juridique"
+)
+```
+
+## Hiérarchie épistémique (règle absolue)
+- **3A** : certitude = 1.0 — loi, géométrie → brick3 — JAMAIS défaite par 3B
+- **3B** : certitude 0.4–0.9 — jurisprudence → brick3 + brick4
+- **3C** : certitude estimée — marché → brick6
+
+## Tests
+- pytest + httpx TestClient
+- Pas de mocks des engines (fixtures réelles)
+- Chaque test indépendant (pas d'état partagé)
+- Nommer : `test_<brick>_<scenario>.py`
+
+## Imports
+```python
+# 1. stdlib
+from __future__ import annotations
+import json
+from typing import Any
+
+# 2. third-party
+import networkx as nx
+from pydantic import BaseModel
+
+# 3. eratos.*
+from eratos.brick3.engine import EratosReasoningEngine
+```

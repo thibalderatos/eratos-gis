@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(codex --version)",
+      "Bash(claude --version)",
+      "Read(//Users/thibald/.npm/bin/**)",
+      "Read(//usr/local/bin/**)",
+      "Bash(npm list:*)",
+      "Bash(chmod +x /Users/thibald/Documents/eratos-gis/eratos/orchestrate.sh)",
+      "Bash(python3 -m pytest tests/ -v --co -q)",
+      "Bash(python3 -m pytest tests/ -q)",
+      "Bash(python3 -m pytest tests/test_brick3_vd.py::test_vd_minergie_p_bonus_defeats_minergie -v)",
+      "Bash(python3 -m pytest tests/test_brick6.py -v)",
+      "Bash(python3 -m pytest tests/test_brick7.py -v)",
+      "Bash(python3 -m pytest tests/test_brick8.py -v)",
+      "Bash(python3 -m pytest tests/test_brick9.py -v)",
+      "Bash(ls /Users/thibald/Documents/eratos-gis/tests/test_brick0*.py)",
+      "Bash(python3 -m pytest tests/test_brick0_ingest.py -v)",
+      "Bash(python3 -m pytest tests/test_brick2_source_materialize.py -v)",
+      "Read(//Users/thibald/Documents/eratos-gis/**)",
+      "Bash(python3 -m pytest tests/test_brick0_materialize.py -v)",
+      "Bash(python3 -m pytest tests/test_brick2_relation_store.py -v)"
+    ]
+  }
+}

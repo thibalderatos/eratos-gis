@@ -1,0 +1,46 @@
+# macOS / editor noise
+.DS_Store
+Thumbs.db
+
+# Python caches / test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local build / packaging artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Local tooling scratch space
+.doc_tools/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Eratos local runtime state
+.eratos_storage/
+*.jsonl
+*.log
+
+# Local archives / delivery bundles
+*.zip
+
+# Optional local benchmark / temp outputs
+tmp/
+temp/

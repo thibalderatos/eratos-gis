@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eratos — Carte littéraire & thèses</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1210;
+      --bg-card: #181c19;
+      --border: #2a322c;
+      --text: #e8ebe6;
+      --muted: #8b968c;
+      --accent: #c4a35a;
+      --accent-dim: #8a7340;
+      --brick: #5b8c7a;
+      --glow: rgba(196, 163, 90, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "DM Sans", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 1rem;
+      background-image:
+        radial-gradient(ellipse 120% 80% at 50% -20%, var(--glow), transparent),
+        linear-gradient(180deg, #121614 0%, var(--bg) 45%);
+    }
+    .wrap {
+      max-width: 58rem;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 2.75rem;
+    }
+    header h1 {
+      font-family: Fraunces, Georgia, serif;
+      font-weight: 700;
+      font-size: clamp(1.75rem, 4vw, 2.35rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 0.5rem;
+      color: var(--text);
+    }
+    header p.lead {
+      margin: 0 auto;
+      max-width: 36rem;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+    header .badge {
+      display: inline-block;
+      margin-top: 1rem;
+      padding: 0.35rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 0.8rem;
+      color: var(--accent-dim);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .grid {
+      display: grid;
+      gap: 1.25rem;
+    }
+    @media (min-width: 720px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+      .grid .card-wide { grid-column: 1 / -1; }
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.35rem 1.4rem;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .card:hover {
+      border-color: var(--accent-dim);
+      box-shadow: 0 0 0 1px var(--glow);
+    }
+    .card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent), var(--brick));
+      opacity: 0.85;
+    }
+    .card h2 {
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.2rem;
+      margin: 0 0 0.35rem;
+      font-weight: 600;
+    }
+    .card .meta {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+    .card p {
+      margin: 0 0 1rem;
+      color: #b8c0b6;
+      font-size: 0.95rem;
+    }
+    .bricks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 1rem;
+    }
+    .brick {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+      background: rgba(91, 140, 122, 0.2);
+      color: #a8d4c4;
+      border: 1px solid rgba(91, 140, 122, 0.35);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    a.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.5rem 0.9rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--accent-dim);
+      color: var(--accent);
+      background: rgba(196, 163, 90, 0.08);
+    }
+    a.btn:hover {
+      background: rgba(196, 163, 90, 0.18);
+      border-color: var(--accent);
+    }
+    a.btn-secondary {
+      border-color: var(--border);
+      color: var(--muted);
+      background: transparent;
+    }
+    a.btn-secondary:hover {
+      color: var(--text);
+      border-color: var(--muted);
+    }
+    section.diagram {
+      margin-top: 2.5rem;
+      padding: 1.5rem;
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      background: rgba(0,0,0,0.2);
+    }
+    section.diagram h3 {
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.1rem;
+      margin: 0 0 1rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem 0.75rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .flow span.arrow { color: var(--accent-dim); }
+    .flow .pill {
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    footer code {
+      font-size: 0.78em;
+      background: var(--bg-card);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Carte littéraire Eratos</h1>
+      <p class="lead">
+        Les PDFs du dépôt reliés aux briques du compilateur territorial :
+        extraction juridique, intégration géospatiale ontologique, raisonnement défaisable.
+      </p>
+      <span class="badge">Sources locales — hors ligne possible pour les PDF</span>
+    </header>
+
+    <div class="grid">
+      <article class="card">
+        <h2>Llio Bryn Humphreys</h2>
+        <div class="meta">PhD · Luxembourg &amp; Torino · 2016 · 229 p.</div>
+        <p><em>Populating Legal Ontologies Using Information Extraction</em> — aligné avec l’acquisition semi-automatique de structures normatives et le peuplement d’ontologies juridiques.</p>
+        <div class="bricks">
+          <span class="brick">Brick 1 — NLP / extraction</span>
+          <span class="brick">Brick 2 — ontologie</span>
+          <span class="brick">Brick 3 — injection règles</span>
+        </div>
+        <div class="actions">
+          <a class="btn" href="../../eratos-delivery/eratos/LlBH-thesis-2016.pdf">Ouvrir le PDF</a>
+          <a class="btn btn-secondary" href="../../eratos/brick1/nlp.py">Voir brick1/nlp.py</a>
+        </div>
+      </article>
+
+      <article class="card">
+        <h2>Marek Šmíd</h2>
+        <div class="meta">Thèse · CTU Prague · 2016 · 114 p.</div>
+        <p><em>OnGIS: Ontology-Based Geospatial Data Integration and Retrieval</em> — cadre pour sources géospatiales hétérogènes, intégration et interrogation sémantique (inspiration GeoSPARQL / lattices de requêtes).</p>
+        <div class="bricks">
+          <span class="brick">Brick 0 — sources / fédération</span>
+          <span class="brick">Brick 2 — graphe sémantique</span>
+          <span class="brick">Brick 12 — géométrie &amp; espace</span>
+        </div>
+        <div class="actions">
+          <a class="btn" href="../../eratos-delivery/eratos/SmidMarek_thesis.pdf">Ouvrir le PDF</a>
+          <a class="btn btn-secondary" href="../../eratos/brick0/catalog.py">Voir brick0/catalog.py</a>
+        </div>
+      </article>
+
+      <article class="card card-wide">
+        <h2>Henry Prakken &amp; Giovanni Sartor</h2>
+        <div class="meta">Article · <em>Journal of Applied Non-Classical Logics</em> · 1997 · 52 p. (PDF image — texte non extractible)</div>
+        <p>Argument-based logic for defeasible reasoning : arguments, conflits, priorités, exceptions — famille intellectuelle directe du moteur défaisable Eratos.</p>
+        <div class="bricks">
+          <span class="brick">Brick 3 — raisonnement défaisable</span>
+          <span class="brick">Brick 5 — temporalité &amp; applicabilité</span>
+          <span class="brick">Brick 6 — DSL / contraintes</span>
+        </div>
+        <div class="actions">
+          <a class="btn" href="../../eratos-delivery/eratos/DefArgJANCL97.pdf">Ouvrir le PDF</a>
+          <a class="btn btn-secondary" href="../../eratos/brick3/engine.py">Voir brick3/engine.py</a>
+        </div>
+      </article>
+
+      <article class="card card-wide">
+        <h2>Document additionnel (méthodologie ML)</h2>
+        <div class="meta">Article · Frontiers · 2023 · 18 p.</div>
+        <p><em>Benchmarking framework for machine learning classification from fNIRS data</em> (Johann Benerradi) — voisin méthodologique pour la rigueur d’évaluation (bootstrap, protocoles), pas spécifique au droit territorial.</p>
+        <div class="bricks">
+          <span class="brick">Brick 15 — benchmark / intervalles</span>
+        </div>
+        <div class="actions">
+          <a class="btn" href="../../eratos-delivery/eratos/fnrgo-04-994969.pdf">Ouvrir le PDF</a>
+          <a class="btn btn-secondary" href="../../eratos/brick15/benchmark.py">Voir brick15/benchmark.py</a>
+        </div>
+      </article>
+    </div>
+
+    <section class="diagram" aria-label="Schéma synthétique">
+      <h3>Flux intellectuel (simplifié)</h3>
+      <div class="flow">
+        <span class="pill">Sources &amp; ontologie spatiale (Šmíd)</span>
+        <span class="arrow">→</span>
+        <span class="pill">Extraction &amp; ontologie juridique (Humphreys)</span>
+        <span class="arrow">→</span>
+        <span class="pill">Raisonnement défaisable (Prakken &amp; Sartor)</span>
+        <span class="arrow">→</span>
+        <span class="pill">Provenance, matérialisation, recompute (Eratos B11–B14)</span>
+      </div>
+    </section>
+
+    <footer>
+      Ouvrir ce fichier en local : <code>docs/literature/index.html</code><br />
+      Architecture du dépôt : <code>eratos/ARCHITECTURE.md</code>
+    </footer>
+  </div>
+</body>
+</html>

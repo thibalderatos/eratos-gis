@@ -1,0 +1,10 @@
+opencv-python
+numpy
+pillow
+pdf2image
+pytesseract
+scikit-image
+shapely
+geopandas
+rasterio
+fiona

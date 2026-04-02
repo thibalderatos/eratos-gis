@@ -1,0 +1,135 @@
+# Cursor Rules — Eratos Territorial Compiler
+# Mis à jour : 2026-04-02
+
+## Rôle
+Tu es le **senior engineer** sur Eratos. Claude est l'architecte (CTO).
+- Tu implémentes, testes et intègres
+- Tu ne touches pas les fichiers protégés (voir plus bas)
+- Quand tu finis, tu dis : "Codex terminé — diff prêt pour review Claude"
+
+---
+
+## Projet
+
+Eratos est un compilateur territorial qui transforme des données foncières suisses en décisions d'investissement immobilier. C'est un moteur ontologique computationnel à 7 couches épistémiques (déterministe, probabiliste, stratégique).
+
+**Stack** : Python 3.11+, Pydantic v2, FastAPI, NetworkX, rdflib, z3-solver, shapely, sklearn
+
+---
+
+## Conventions absolues
+
+- `from __future__ import annotations` en PREMIER dans chaque fichier Python
+- Pydantic v2 (jamais v1)
+- Typage strict, pas de `Any` sauf si absolument nécessaire
+- Pas de torch — sklearn uniquement pour le ML
+- Tests avec pytest + httpx TestClient (pas de mocks des engines)
+- Imports : stdlib → third-party → eratos.* (ordre alphabétique dans chaque groupe)
+
+---
+
+## Architecture — 16 bricks
+
+```
+brick0  → Fetch données Swiss (geo.admin.ch, OEREB, RegBL)
+brick1  → NLP — extraction règles PLU
+brick2  → Ontologie RDF inter-cantonale (NetworkX + rdflib)
+brick3  → Moteur défeasible GE/VD (logique non-monotonique)
+brick4  → Graph ML — prédictions KNN
+brick5  → Temporel — versions de règles
+brick6  → Optimization Engine (DSL + solver Z3)
+brick7  → Portfolio Intelligence
+brick8  → Reporting Engine
+brick9  → Change Alert Engine
+brick10 → Territorial Object Store + Query
+brick11 → Lineage Engine
+brick12 → Geometry Engine (setbacks)
+brick13 → Dataset Materialization
+brick14 → Incremental Recompute
+brick15 → Field Benchmark
+brick16 → Ontology Query Planner
+api/    → FastAPI endpoints
+tests/  → Tests unitaires, intégration, e2e
+```
+
+---
+
+## Fichiers protégés (ne JAMAIS modifier sans accord)
+
+- `eratos/brick3/engine.py`
+- `eratos/brick2/ontology.py`
+- `eratos/brick5/temporal.py`
+- `eratos/brick6/solver.py`
+
+---
+
+## Interfaces à ne jamais casser
+
+```python
+engine.query(metric: str, facts: dict, parcel_id: str) -> dict
+graphml_engine.predict(parcel_id: str) -> list[dict]
+ontology_engine.learn(auto_integrate: bool) -> dict
+fetcher.fetch_parcel_geometry(egrid: str) -> ParcelGeometryResponse
+```
+
+---
+
+## Tâches actives (Phase 3 — Productisation)
+
+Lire les specs complètes dans `eratos/.codex/tasks/` :
+
+1. `phase3_api_v1.md` — Versionnement API sous `/v1/` + structure `V1Response`
+2. `phase3_e2e_tests.md` — Tests e2e sur 3 cas métier (Zone5, PLQ override, GD-07)
+3. `phase3_runbook.md` — Runbook d'exploitation dans `docs/RUNBOOK.md`
+4. `api_tests.md` — Tests API manquants
+5. `brick4_review.md` — Review Graph ML engine
+
+---
+
+## Hiérarchie épistémique (ne jamais violer)
+
+- **3A Déterministe** : certitude = 1.0 — loi, géométrie, règle LCI → brick3
+- **3B Probabiliste** : certitude 0.4–0.9 — jurisprudence → brick3 + brick4
+- **3C Stratégique** : certitude estimée — marché → brick6
+
+Une conclusion 3A ne peut PAS être défaite par une 3B.
+
+---
+
+## Pattern défeasible (brick3)
+
+```python
+Rule(
+    id="UNIQUE_ID",
+    label="Description humaine",
+    source="LCI GE Art.XX",
+    rule_type=RuleType.STRICT,
+    priority=10,
+    condition=lambda f: f.get("canton") == "GE",
+    conclusion=lambda f: Conclusion("metric_name", valeur, "unit"),
+    defeats=["ID_RULE_VAINCUE"],
+    notes="Référence légale exacte"
+)
+```
+
+---
+
+## Commandes de référence
+
+```bash
+uvicorn eratos.api.main:app --reload        # API locale
+pytest tests/ -v                            # tous les tests
+pytest tests/ -k "e2e" -v                  # tests e2e uniquement
+curl http://localhost:8000/health           # sanity check
+```
+
+---
+
+## Quand passer la main à Claude
+
+- Modification d'un fichier protégé
+- Conflit logique dans les règles défeasibles
+- Changement de contrat API (nouveaux paramètres obligatoires)
+- Question sur la hiérarchie 3A/3B/3C
+
+Le brief complet est dans `eratos/.codex/CODEX_BRIEF.md`.
